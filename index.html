@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi ADN">
+<meta name="theme-color" content="#0B1B2B">
+<title>Mi ADN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="icon" href="icono-180.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;min-height:100svh;display:flex;background:#0B1B2B;color:#fff;font:16px/1.5 system-ui,sans-serif;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom))}
+main{width:100%;max-width:380px;margin:auto}
+img{width:72px;height:72px;border-radius:16px;display:block}
+h1{font-size:28px;line-height:1.2;margin:18px 0 6px}p{margin:0 0 20px;color:#A9BBCD}
+label{display:block;font-weight:600;margin-bottom:14px}
+input[type=password]{display:block;width:100%;margin-top:6px;padding:13px 14px;font:inherit;font-weight:400;color:#fff;background:#17344A;border:1px solid #7C8CA1;border-radius:10px}
+button{width:100%;min-height:48px;font:inherit;font-weight:600;border-radius:10px;border:1px solid transparent;background:#5EEAD4;color:#06201D;margin-bottom:10px}
+button.sec{background:none;color:#D5DFE9;border-color:#546478;font-weight:500}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#est{min-height:24px;color:#FFC45C}ol{padding-left:20px;margin:0;color:#D5DFE9}li{margin-bottom:8px}
+</style>
+</head>
+<body>
+<main>
+<img src="icono-180.png" alt="">
+<h1>Mi ADN</h1>
+<section id="instalar" hidden>
+<p>Añádela primero a tu pantalla de inicio. Así se abre como una app y guarda tus datos aparte de Safari.</p>
+<ol><li>Abre esta página en Safari.</li><li>Toca Compartir y luego «Añadir a pantalla de inicio».</li><li>Si aparece «Abrir como app web», déjalo activado.</li><li>Abre Mi ADN desde el icono nuevo.</li></ol>
+</section>
+<section id="uso" hidden>
+<p id="txt"></p>
+<form id="f" hidden><label>Contraseña<input id="c" type="password" autocomplete="current-password" required></label><button id="abrir">Abrir</button></form>
+<button id="elegir" type="button">Elegir archivo</button>
+<button id="borrar" type="button" class="sec" hidden>Borrar mis datos de este iPhone</button>
+<input id="arch" type="file" hidden>
+<div id="est" role="status"></div>
+</section>
+</main>
+<script>
+(() => {
+  // Esta página no trae ningún dato: solo abre el archivo cifrado que tú creas en la PC. Todo ocurre dentro del teléfono.
+  const $ = i => document.getElementById(i), est = t => { $('est').textContent = t; };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (iOS && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) { $('instalar').hidden = false; return; }
+  $('uso').hidden = false;
+  const bd = (modo, fn) => new Promise((si, no) => { const r = indexedDB.open('miadn', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('archivo');
+    r.onerror = () => no(r.error);
+    r.onsuccess = () => { const t = r.result.transaction('archivo', modo), q = fn(t.objectStore('archivo')); t.oncomplete = () => { r.result.close(); si(q.result); }; t.onerror = t.onabort = () => { r.result.close(); no(t.error); }; }; });
+  const u8 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let guardado = null, nuevo = null, borrarOk = false;
+  const pintar = () => { const p = nuevo || guardado; $('f').hidden = !p; $('borrar').hidden = !guardado; $('elegir').className = p ? 'sec' : ''; $('elegir').textContent = p ? 'Elegir otro archivo' : 'Elegir archivo';
+    $('txt').textContent = nuevo ? 'Escribe la contraseña que pusiste en la PC para este archivo.' : p ? 'Tus datos están cifrados en este teléfono.' : 'Elige el archivo MiADN-iPhone.miadn que creaste en la PC.'; };
+  const valido = p => p && p.tipo === 'miadn' && p.v === 1 && Number.isInteger(p.vueltas) && p.vueltas >= 100000 && p.vueltas <= 5000000 && ['sal', 'iv', 'datos'].every(k => typeof p[k] === 'string');
+  $('elegir').onclick = () => $('arch').click();
+  $('arch').onchange = async () => { const a = $('arch').files[0]; $('arch').value = ''; if (!a) return;
+    try { const p = JSON.parse(await a.text()); if (!valido(p)) throw 0; nuevo = p; est(''); pintar(); $('c').value = ''; $('c').focus(); }
+    catch { est('Ese archivo no es de Mi ADN. Busca el que termina en .miadn.'); } };
+  $('borrar').onclick = async () => { if (!borrarOk) { borrarOk = true; $('borrar').textContent = 'Toca otra vez para borrar'; setTimeout(() => { borrarOk = false; $('borrar').textContent = 'Borrar mis datos de este iPhone'; }, 5000); return; }
+    try { await bd('readwrite', s => s.clear()); guardado = nuevo = null; pintar(); est('Datos borrados de este iPhone.'); } catch { est('No se pudieron borrar. Inténtalo otra vez.'); } };
+  $('f').onsubmit = async e => { e.preventDefault(); const p = nuevo || guardado; $('abrir').disabled = true; est('Abriendo…');
+    let html;
+    try {
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode($('c').value.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+      const llave = await crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt: u8(p.sal), iterations: p.vueltas}, base, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+      html = new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: u8(p.iv)}, llave, u8(p.datos)));
+    } catch { $('abrir').disabled = false; est('Contraseña incorrecta o archivo dañado.'); $('c').select(); return; }
+    // Solo se guarda (cifrado) después de comprobar que abre
+    if (nuevo) try { await bd('readwrite', s => s.put(nuevo, 'actual')); if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); }
+      catch { $('abrir').disabled = false; est('El iPhone no dejó guardar el archivo. Revisa que haya espacio libre.'); return; }
+    window.miadnMovil = true;
+    // Vuelve a pedir la contraseña si la app pasa más de 2 minutos en segundo plano
+    const cierre = '<script>(()=>{let t=0;document.addEventListener("visibilitychange",()=>{if(document.hidden)t=Date.now();else if(t&&Date.now()-t>120000)location.reload()})})()<\/script>';
+    const i = html.lastIndexOf('</body>');
+    document.open(); document.write(html.slice(0, i) + cierre + html.slice(i)); document.close();
+  };
+  bd('readonly', s => s.get('actual')).then(p => { guardado = valido(p) ? p : null; pintar(); }).catch(() => { pintar(); est('Este navegador no deja guardar datos.'); });
+})();
+</script>
+</body>
+</html>
